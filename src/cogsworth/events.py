@@ -46,6 +46,12 @@ def identify_events(p):
         }
     )
     
+    # a merged system whose survivor is star 2 stores its kick in delta_vsys*_2
+    v1, v2 = ([f"delta_vsys{c}_{i}" for c in "xyz"] for i in (1, 2))
+    merged_2 = ((sn_info["star"] == 2) & (sn_info[v1] == 0).all(axis=1)
+                & ~sn_info["bin_num"].isin(p.bin_nums[p.disrupted])).values
+    primary_event_rows.loc[merged_2, ["delta_vsys_x", "delta_vsys_y", "delta_vsys_z"]] = sn_info.loc[merged_2, v2].values
+
     # secondaries mostly use delta_vsysx_2
     secondary_cols = ["tphys", "delta_vsysx_2", "delta_vsysy_2", "delta_vsysz_2", "inc", "phase"]
     secondary_event_rows = sn_info[secondary_cols].copy().rename(
