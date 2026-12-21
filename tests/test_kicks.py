@@ -111,3 +111,50 @@ class Test(unittest.TestCase):
         self.assertTrue(
             np.allclose(orbit.x.to(u.kpc), backwards_orbit.x.to(u.kpc))
         )
+
+    def test_events_within_one_timestep(self):
+        """Test that two events within a single timestep don't cause the orbit to be dropped
+
+        Motivated by a bug where the segment before the second event contained only one timestep, which gala
+        cannot integrate, so the system was removed from the population."""
+
+        w0 = gd.PhaseSpacePosition(pos=[8, 0, 0] * u.kpc, vel=[0, 220, 0] * u.km / u.s)
+        t1 = 0 * u.Myr
+        t2 = 200 * u.Myr
+        dt = 1 * u.Myr
+
+        # the two events are only 0.005 Myr apart, so they fall in the same timestep
+        events = pd.DataFrame({
+            "tphys": [9.802, 9.807],
+            "delta_vsys_x": [0, 0],
+            "delta_vsys_y": [0, 0],
+            "delta_vsys_z": [30, 30],
+            "inc": [0, 0],
+            "phase": [0, 0]
+        })
+
+        orbit = cogsworth.kicks.integrate_orbit_with_events(
+            w0, t1, t2, dt, events=events,
+        )
+
+        # the orbit should be integrated successfully and end at the present day
+        self.assertTrue(orbit is not None)
+        self.assertAlmostEqual(orbit.t[-1].to(u.Myr).value, t2.value)
+
+    def test_integration_shorter_than_a_timestep(self):
+        """Test that an orbit shorter than a single timestep is integrated up to t2
+
+        Motivated by a bug where the final timestep was never exactly t2, so a system younger than a
+        timestep was integrated with only one time and then removed from the population."""
+
+        w0 = gd.PhaseSpacePosition(pos=[8, 0, 0] * u.kpc, vel=[0, 220, 0] * u.km / u.s)
+        t1 = 199.5 * u.Myr
+        t2 = 200 * u.Myr
+        dt = 1 * u.Myr
+
+        orbit = cogsworth.kicks.integrate_orbit_with_events(w0, t1, t2, dt)
+
+        # the orbit should be integrated successfully and end exactly at t2
+        self.assertTrue(orbit is not None)
+        self.assertTrue(len(orbit.t) > 1)
+        self.assertAlmostEqual(orbit.t[-1].to(u.Myr).value, t2.value)

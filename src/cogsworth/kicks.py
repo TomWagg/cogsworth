@@ -49,6 +49,14 @@ def get_kick_differential(delta_v_sys_x, delta_v_sys_y, delta_v_sys_z, phase=Non
     return kick_differential
 
 
+def _get_timesteps(t1, t2, dt):
+    """Get the timesteps between `t1` and `t2`, where the final one is always exactly `t2`"""
+    timesteps = gi.parse_time_specification(units=[u.s], t1=t1, t2=t2, dt=dt) * u.s
+    if timesteps[-1] < t2:
+        timesteps = np.append(timesteps, t2.to(u.s))
+    return timesteps
+
+
 def integrate_orbit_with_events(
         w0, t1, t2, dt, potential=gp.MilkyWayPotential(version='v2'), events=None, 
         store_all=True, integrator=gi.DOPRI853Integrator, integrator_kwargs={},
@@ -104,7 +112,8 @@ def integrate_orbit_with_events(
     if events is None or len(events) == 0:
         try:
             full_orbit = potential.integrate_orbit(
-                w0, t1=t1, t2=t2, dt=dt, Integrator=integrator, Integrator_kwargs=integrator_kwargs,
+                w0, t=_get_timesteps(t1, t2, dt), Integrator=integrator,
+                Integrator_kwargs=integrator_kwargs,
             )
         except RuntimeError:            # pragma: no cover
             return None
@@ -122,11 +131,8 @@ def integrate_orbit_with_events(
             success = False
 
             # work out what the timesteps would be without kicks
-            timesteps = gi.parse_time_specification(units=[u.s], t1=t1, t2=t2, dt=dt) * u.s
-
-            # ensure final timestep always hits exactly t2 (important for SN that happen right before t2)
-            if timesteps[-1] < t2:
-                timesteps = np.append(timesteps, t2.to(u.s))
+            # (always ends exactly at t2, which is important for SN that happen right before t2)
+            timesteps = _get_timesteps(t1, t2, dt)
 
             # start the cursor at the first timestep
             time_cursor = timesteps[0]
@@ -141,7 +147,8 @@ def integrate_orbit_with_events(
                 timestep_mask = (timesteps >= time_cursor) & (timesteps < (t1 + event["tphys"] * u.Myr))
 
                 # integrate up to the moment of the event (if there are any timesteps before it)
-                if any(timestep_mask):
+                # a single timestep means there's nothing to integrate, e.g. two events within one timestep
+                if timestep_mask.sum() > 1:
                     matching_timesteps = timesteps[timestep_mask]
 
                     # integrate the orbit over these timesteps
@@ -159,7 +166,7 @@ def integrate_orbit_with_events(
 
                     # adjust the time to the last timestep
                     time_cursor = matching_timesteps[-1]
-                else:           # pragma: no cover
+                elif not any(timestep_mask):           # pragma: no cover
                     # otherwise skip forward to the event
                     time_cursor = t1 + event["tphys"] * u.Myr
 
